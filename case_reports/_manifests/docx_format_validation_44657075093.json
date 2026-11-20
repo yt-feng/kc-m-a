@@ -1,0 +1,38 @@
+{
+  "count": 4,
+  "failed": 0,
+  "results": [
+    {
+      "file": "case_reports/02_上市平台持续整合/weekly_20261120_095845_中国神华能源收购国能新疆煤制气有限公：现金支付与业务承接.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 4,
+      "body_count": 13,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/02_上市平台持续整合/weekly_20261120_095845_北京中长石基信息技术收购深圳思迅软件股份有限：股权比例与治理安排.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 6,
+      "body_count": 16,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/02_上市平台持续整合/weekly_20261120_095845_拓荆科技收购无锡尚积半导体科技股：现金支付与业务承接.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 4,
+      "body_count": 14,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/09_上市公司_PE/weekly_20261120_095845_张文生先生收购倍加洁5.04%股份：要约与控制权安排.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 6,
+      "body_count": 16,
+      "half_width_quote_count": 0
+    }
+  ]
+}
