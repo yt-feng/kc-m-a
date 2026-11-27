@@ -2,10 +2,10 @@
   "workbook_count": 1,
   "results": [
     {
-      "path": "outputs/并购案例一览_20261113_20261120.xlsx",
-      "url_count": 720,
-      "case_rows": 46,
-      "case_url_nonempty": 46,
+      "path": "outputs/并购案例一览_20261120_20261127.xlsx",
+      "url_count": 682,
+      "case_rows": 40,
+      "case_url_nonempty": 40,
       "issue_count": 0,
       "issues": []
     }
