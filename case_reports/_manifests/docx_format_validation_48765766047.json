@@ -1,0 +1,38 @@
+{
+  "count": 4,
+  "failed": 0,
+  "results": [
+    {
+      "file": "case_reports/02_上市平台持续整合/weekly_20261211_184223_付现金购买深圳尚阳通收购深圳尚阳通科技股份有：现金支付与业务承接.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 5,
+      "body_count": 13,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/06_跨境并购/weekly_20261211_184223_CRHplc收购Arcosa,In：要约与控制权安排.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 6,
+      "body_count": 18,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/09_上市公司_PE/weekly_20261211_184223_CPPInvest收购GTAIndust：现金支付与业务承接.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 6,
+      "body_count": 19,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/09_上市公司_PE/weekly_20261211_184223_杭枢科技收购奥康国际5.0002：控制权与治理安排.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 7,
+      "body_count": 16,
+      "half_width_quote_count": 0
+    }
+  ]
+}

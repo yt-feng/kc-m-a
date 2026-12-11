@@ -1,0 +1,46 @@
+{
+  "mode": "weekly",
+  "run_label": "weekly_20261211_184223",
+  "requested_count": 4,
+  "candidate_count": 16,
+  "attempted_count": 10,
+  "count": 4,
+  "files": [
+    "case_reports/02_上市平台持续整合/weekly_20261211_184223_付现金购买深圳尚阳通收购深圳尚阳通科技股份有：现金支付与业务承接.docx",
+    "case_reports/06_跨境并购/weekly_20261211_184223_CRHplc收购Arcosa,In：要约与控制权安排.docx",
+    "case_reports/09_上市公司_PE/weekly_20261211_184223_CPPInvest收购GTAIndust：现金支付与业务承接.docx",
+    "case_reports/09_上市公司_PE/weekly_20261211_184223_杭枢科技收购奥康国际5.0002：控制权与治理安排.docx"
+  ],
+  "failures": [
+    {
+      "case_name": "上海朴未来泉企业管理咨询合伙企业（有限合伙）受让镇海股份控制权股份",
+      "category": "上市公司控股权并购",
+      "error": "Report quality validation failed for 上海朴未来泉企业管理咨询合伙企业（有限合伙）受让镇海股份控制权股份: hard=[] quality=['长段分析不足，文章更像摘要；需要增加若干连续论证段，解释事实之间的因果关系和方法论意义。', '文章前部没有说明交易目标，需要解释为什么要做这笔交易，以及希望实现取得控制权、内部整合、产业协同、退出变现、优化资本结构或补强业务等哪类目标。', '结语缺少判断和解释力，需要说明本案事实如何推导出同类并购的方法论启示。']"
+    },
+    {
+      "case_name": "Faraday Future分拆机器人业务并注入FFR",
+      "category": "分拆上市",
+      "error": "Report quality validation failed for Faraday Future分拆机器人业务并注入FFR: hard=['主副标题必须包含标的方名称或简称：FFR（Faraday Future Robotics）机器人业务。', '缺少并购方/买方购买理由，需要明确写出并购方为什么愿意买。'] quality=['标题缺少核心交易逻辑关键词，需要体现交易结构、产业位置、控制权、财务影响或承接重点。']"
+    },
+    {
+      "case_name": "天龙股份收购苏州豪米波技术有限公司",
+      "category": "依托上市平台持续整合同类资产",
+      "error": "Report quality validation failed for 天龙股份收购苏州豪米波技术有限公司: hard=[] quality=['长段分析不足，文章更像摘要；需要增加若干连续论证段，解释事实之间的因果关系和方法论意义。']"
+    },
+    {
+      "case_name": "中控技术收购浙江中控系统工程有限公司100%股权",
+      "category": "依托上市平台持续整合同类资产",
+      "error": "Report quality validation failed for 中控技术收购浙江中控系统工程有限公司100%股权: hard=[] quality=['分析深度不足：需要同时展开至少三个层面，例如产业判断、交易结构、财务影响、交割承接或并购方法论意义。', '产业判断、交易结构分析和并购方法论意义没有写足，需要围绕本案事实展开，而不是只描述交易过程。', '长段分析不足，文章更像摘要；需要增加若干连续论证段，解释事实之间的因果关系和方法论意义。']"
+    },
+    {
+      "case_name": "宿迁祝荣受让依依股份7%股份",
+      "category": "上市公司+PE",
+      "error": "Report quality validation failed for 宿迁祝荣受让依依股份7%股份: hard=[] quality=['分析深度不足：需要同时展开至少三个层面，例如产业判断、交易结构、财务影响、交割承接或并购方法论意义。', '长段分析不足，文章更像摘要；需要增加若干连续论证段，解释事实之间的因果关系和方法论意义。']"
+    },
+    {
+      "case_name": "惠州产投集团受让德赛西威6%股份",
+      "category": "上市公司+PE",
+      "error": "Report quality validation failed for 惠州产投集团受让德赛西威6%股份: hard=['缺少并购方/买方购买理由，需要明确写出并购方为什么愿意买。'] quality=[]"
+    }
+  ]
+}
