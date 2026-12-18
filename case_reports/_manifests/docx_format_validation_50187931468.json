@@ -1,0 +1,38 @@
+{
+  "count": 4,
+  "failed": 0,
+  "results": [
+    {
+      "file": "case_reports/01_整合一级资产_资本化/weekly_20261218_080052_山东威高血液净化制品收购山东威高普瑞医药包装：现金支付与业务承接.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 4,
+      "body_count": 12,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/02_上市平台持续整合/weekly_20261218_080052_创业黑马科技集团收购北京版信通技术有限公：现金支付与业务承接.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 5,
+      "body_count": 13,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/02_上市平台持续整合/weekly_20261218_080052_创远信科上海技术收购资产100%股权：现金支付与业务承接.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 6,
+      "body_count": 18,
+      "half_width_quote_count": 0
+    },
+    {
+      "file": "case_reports/02_上市平台持续整合/weekly_20261218_080052_长江能科收购沈阳市特达变压器有限：现金支付与业务承接.docx",
+      "ok": true,
+      "issues": [],
+      "heading_count": 5,
+      "body_count": 15,
+      "half_width_quote_count": 0
+    }
+  ]
+}
