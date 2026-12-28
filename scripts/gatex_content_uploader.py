@@ -80,7 +80,7 @@ def validated_callback_base(value: str) -> str:
         host.strip().casefold()
         for host in os.getenv(
             "GATEX_CALLBACK_ALLOWED_HOSTS",
-            "gatex.fund,www.gatex.fund",
+            "",
         ).split(",")
         if host.strip()
     }
@@ -568,7 +568,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--manifest", type=Path, action="append", default=[])
     parser.add_argument("--manifest-list", type=Path, action="append", default=[])
-    parser.add_argument("--callback-base", default=os.getenv("GATEX_CALLBACK_BASE", "https://gatex.fund"))
+    parser.add_argument("--callback-base", default=os.getenv("GATEX_CALLBACK_BASE", ""))
     parser.add_argument("--secret", default=os.getenv("GATEX_GENERATION_CALLBACK_SECRET", ""))
     return parser.parse_args(argv)
 

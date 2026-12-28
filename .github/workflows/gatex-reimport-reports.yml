@@ -15,45 +15,34 @@ permissions:
 
 jobs:
   import_reports:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.actor == github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      GATEX_CALLBACK_BASE: ${{ vars.GATEX_CALLBACK_BASE || 'https://gatex.fund' }}
-      GATEX_GENERATION_CALLBACK_SECRET: ${{ secrets.GATEX_GENERATION_CALLBACK_SECRET }}
       PROGRESS_MANIFEST: ${{ inputs.progress_manifest }}
       VALIDATION_MANIFEST: ${{ inputs.validation_manifest }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
-      - name: Validate recovery inputs
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "$PROGRESS_MANIFEST" in
-            case_reports/_manifests/*_progress.json) ;;
-            *) echo "Invalid progress manifest path: $PROGRESS_MANIFEST"; exit 2 ;;
-          esac
-          test -f "$PROGRESS_MANIFEST"
-          if [ -n "$VALIDATION_MANIFEST" ]; then
-            case "$VALIDATION_MANIFEST" in
-              case_reports/_manifests/docx_format_validation_*.json) ;;
-              *) echo "Invalid validation manifest path: $VALIDATION_MANIFEST"; exit 2 ;;
-            esac
-            test -f "$VALIDATION_MANIFEST"
-          fi
+      - name: Read private inputs
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ secrets.ARCHIVE_REPOSITORY }}
+          ssh-key: ${{ secrets.ARCHIVE_DEPLOY_KEY }}
+          path: .batch-input
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Restore accepted files
+        run: python3 -B scripts/private_batch.py restore
 
-      - name: Import completed reports into GateX private review
-        shell: bash
-        run: |
-          set -euo pipefail
-          args=(
-            --source-module kc-m-a
-            --source-repo "$GITHUB_REPOSITORY"
-            --report-type "Transactions & M&A"
-            --progress-manifest "$PROGRESS_MANIFEST"
-          )
-          if [ -n "$VALIDATION_MANIFEST" ]; then
-            args+=(--manifest "$VALIDATION_MANIFEST")
-          fi
-          python3 scripts/gatex_content_uploader.py "${args[@]}"
+      - name: Import validated selection for private review
+        env:
+          GATEX_CALLBACK_BASE: ${{ secrets.REVIEW_ENDPOINT }}
+          GATEX_CALLBACK_ALLOWED_HOSTS: ${{ secrets.REVIEW_ALLOWED_HOSTS }}
+          GATEX_GENERATION_CALLBACK_SECRET: ${{ secrets.GATEX_GENERATION_CALLBACK_SECRET }}
+        run: python3 -B scripts/private_batch.py reimport

@@ -1,15 +1,15 @@
 name: Weekly M&A cases
-# manual trigger: 2026-06-13T20:25:00+08:00
 
 on:
   schedule:
     # 05:00 every Friday in Beijing = 21:00 every Thursday UTC.
     - cron: "0 21 * * 4"
-  push:
-    paths:
-      - ".github/workflows/weekly-mna.yml"
   workflow_dispatch:
     inputs:
+      require_checkpoint:
+        description: "Use only the verified saved input for an explicit window"
+        type: boolean
+        default: false
       days:
         description: "Weekly window length; keep 7 for automatic recovery"
         required: false
@@ -24,7 +24,7 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: weekly-mna-cases-${{ github.ref }}
@@ -32,10 +32,12 @@ concurrency:
 
 jobs:
   collect:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.actor == github.repository_owner)
     runs-on: ubuntu-latest
+    timeout-minutes: 150
     env:
+      REQUIRE_CHECKPOINT: ${{ inputs.require_checkpoint && 'true' || 'false' }}
       TZ: Asia/Shanghai
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       DEEPSEEK_MODEL: deepseek-flash
       MNA_OUTPUT_DIR: outputs
       MAX_RAW_ITEMS: "450"
@@ -46,133 +48,53 @@ jobs:
       START_DATE: ${{ github.event.inputs.start_date || '' }}
       END_DATE: ${{ github.event.inputs.end_date || '' }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+          persist-credentials: false
 
+      - name: Read private inputs
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ secrets.ARCHIVE_REPOSITORY }}
+          ssh-key: ${{ secrets.ARCHIVE_DEPLOY_KEY }}
+          path: .batch-input
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
-
+          cache: pip
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: python -m pip install -r requirements.txt
+      - name: Test collection and generation
+        run: python -B -m unittest discover -s tests -p 'test_mna_weekly*.py'
+      - name: Confirm availability before generation
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: python -B -m mna_weekly_tracker.provider_status
 
-      - name: Test weekly collection and generation
-        run: python -m unittest discover -s tests -p 'test_mna_weekly*.py'
+      - name: Generate and validate current files
+        id: batch
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: python -B scripts/private_batch.py tables
 
-      - name: Generate weekly M&A Excel
-        shell: bash
-        run: |
-          set -euo pipefail
-          generated_list="$RUNNER_TEMP/generated_weekly_excel_files.txt"
-          args=(
-            --days "$DAYS"
-            --output-dir outputs
-            --diagnostic-dir "$RUNNER_TEMP/weekly-mna-diagnostics"
-            --write-generated-list "$generated_list"
-          )
-          if [[ -n "$START_DATE" || -n "$END_DATE" ]]; then
-            if [[ -z "$START_DATE" || -z "$END_DATE" ]]; then
-              echo "start_date and end_date must be provided together."
-              exit 2
-            fi
-            args+=(--start-date "$START_DATE" --end-date "$END_DATE")
-          else
-            args+=(--recover-missing-weeks --recovery-start-date "$MNA_RECOVERY_START_DATE")
-          fi
-          python -m mna_weekly_tracker.main "${args[@]}"
-          echo "Generated workbook list:"
-          cat "$generated_list"
-
-      - name: Validate generated Excel links
-        shell: bash
-        run: |
-          set -euo pipefail
-          generated_list="$RUNNER_TEMP/generated_weekly_excel_files.txt"
-          if [[ ! -f "$generated_list" ]]; then
-            echo "Generated workbook list is missing."
-            exit 1
-          fi
-          mapfile -t generated_files < "$generated_list"
-          if [[ ${#generated_files[@]} -eq 0 ]]; then
-            echo "No missing weekly workbooks; validation is a no-op."
-            exit 0
-          fi
-          for path in "${generated_files[@]}"; do
-            if [[ "$path" != outputs/并购案例一览_*.xlsx || ! -f "$path" ]]; then
-              echo "Invalid generated workbook path: $path"
-              exit 1
-            fi
-          done
-          python -m mna_weekly_tracker.url_validation \
-            "${generated_files[@]}" \
-            --write-json outputs/url_validation_latest.json
-
-      - name: Commit generated Excel
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          generated_list="$RUNNER_TEMP/generated_weekly_excel_files.txt"
-          if [[ ! -f "$generated_list" ]]; then
-            echo "Generated workbook list is missing."
-            exit 1
-          fi
-          mapfile -t generated_files < "$generated_list"
-          if [ ${#generated_files[@]} -eq 0 ]; then
-            echo "No missing weekly workbooks; nothing to commit."
-            exit 0
-          fi
-
-          tmp_dir="$(mktemp -d)"
-          for path in "${generated_files[@]}"; do
-            if [[ "$path" != outputs/并购案例一览_*.xlsx || ! -f "$path" ]]; then
-              echo "Invalid generated workbook path: $path"
-              exit 1
-            fi
-            cp -f -- "$path" "$tmp_dir/$(basename "$path")"
-          done
-          cp -f outputs/url_validation_latest.json "$tmp_dir"/
-          commit_msg="chore: add weekly M&A cases $(date +'%Y-%m-%d')"
-
-          for attempt in 1 2 3; do
-            echo "Commit attempt $attempt"
-            git fetch origin main
-            git reset --hard origin/main
-            mkdir -p outputs
-            for path in "${generated_files[@]}"; do
-              cp -f -- "$tmp_dir/$(basename "$path")" "$path"
-            done
-            cp -f "$tmp_dir"/url_validation_latest.json outputs/
-            git add -- "${generated_files[@]}" outputs/url_validation_latest.json
-            if git diff --cached --quiet; then
-              echo "No Excel changes to commit."
-              exit 0
-            fi
-            git commit -m "$commit_msg"
-            if git push origin HEAD:main; then
-              echo "Pushed generated Excel."
-              exit 0
-            fi
-            echo "Push rejected, retrying after refreshing origin/main."
-            sleep 5
-          done
-
-          echo "Failed to push generated Excel after retries."
-          exit 1
-
-      - name: Preserve current run generation diagnostics
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+      - name: Open private destination
+        id: destination
+        if: always() && !cancelled() && steps.batch.outputs.staged == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          name: weekly-mna-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/weekly-mna-diagnostics/
-            ${{ runner.temp }}/generated_weekly_excel_files.txt
-          if-no-files-found: warn
-          retention-days: 14
+          repository: ${{ secrets.ARCHIVE_REPOSITORY }}
+          ssh-key: ${{ secrets.ARCHIVE_DEPLOY_KEY }}
+          path: .batch-destination
+          ref: main
+          fetch-depth: 1
+
+      - name: Verify private delivery or save recovery data
+        id: delivery
+        if: always() && !cancelled() && steps.destination.outcome == 'success'
+        run: python -B scripts/private_batch.py commit

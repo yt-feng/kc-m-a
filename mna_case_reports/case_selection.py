@@ -891,8 +891,20 @@ def fetch_tavily_report_candidates(start: datetime, end: datetime, max_items: in
     return sorted(raw, key=raw_report_item_score, reverse=True)
 
 
+def discovery_cutoff() -> datetime:
+    value = os.getenv("WINDOW_END", "").strip()
+    if not value:
+        return datetime.now(BEIJING_TZ).replace(microsecond=0)
+    from mna_weekly_tracker.weekly_windows import SCHEDULE_CUTOFF, SCHEDULE_WEEKDAY
+
+    stamp = datetime.strptime(value, "%Y-%m-%d")
+    if stamp.weekday() != SCHEDULE_WEEKDAY:
+        raise ValueError("Weekly cutoff must be a Friday")
+    return datetime.combine(stamp.date(), SCHEDULE_CUTOFF, tzinfo=BEIJING_TZ)
+
+
 def lightweight_weekly_candidates(days: int, max_items: int) -> list[RawItem]:
-    end = datetime.now(BEIJING_TZ).replace(microsecond=0)
+    end = discovery_cutoff()
     start = end - timedelta(days=days)
     from mna_weekly_tracker.sources_rich import fetch_bing_news, fetch_google_news
 
@@ -928,6 +940,9 @@ def latest_weekly_workbook(output_dir: Path) -> Path | None:
 
 def recent_weekly_workbooks(output_dir: Path, limit: int | None = None) -> list[Path]:
     paths = sorted(output_dir.glob("并购案例一览_*.xlsx"), reverse=True)
+    if os.getenv("WINDOW_END", "").strip():
+        latest = discovery_cutoff().strftime("%Y%m%d")
+        paths = [p for p in paths if p.stem.rsplit("_", 1)[-1] <= latest]
     if limit is None:
         limit = env_int("REPORT_WEEKLY_WORKBOOK_LOOKBACK", 12, minimum=1)
     return paths[: max(limit, 1)]
