@@ -11,13 +11,11 @@ from typing import Any
 
 import requests
 
+from mna_weekly_tracker.provider_status import DeepSeekError, InsufficientBalance
+
 LOGGER = logging.getLogger(__name__)
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
-
-
-class DeepSeekError(RuntimeError):
-    pass
 
 
 def _action_notice(message: str) -> None:
@@ -194,6 +192,8 @@ def _post_chat(
     response = _post_chat_once(api_key, base_url, retry_payload, timeout=timeout)
     optional_fields = ("response_format", "reasoning_effort", "temperature", "max_tokens", "max_completion_tokens")
     for _ in range(4):
+        if response.status_code not in (400, 422):
+            break
         rejected = [field for field in optional_fields if response.status_code >= 400 and field in response.text and field in retry_payload]
         if not rejected:
             break
@@ -205,13 +205,15 @@ def _post_chat(
         LOGGER.warning("%s rejected optional chat parameter(s) %s; retrying with compatible payload", provider_label, ",".join(rejected))
         retry_payload = next_payload
         response = _post_chat_once(api_key, base_url, retry_payload, timeout=timeout)
+    if response.status_code == 402 and api_key_env == "DEEPSEEK_API_KEY":
+        raise InsufficientBalance()
     if response.status_code >= 400:
-        raise DeepSeekError(f"{provider_label} API error {response.status_code}: {response.text[:1000]}")
+        raise DeepSeekError(f"{provider_label} API error {response.status_code}: request rejected")
     data = response.json()
     try:
         return data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise DeepSeekError(f"Unexpected {provider_label} response shape: {data}") from exc
+        raise DeepSeekError(f"Unexpected {provider_label} response shape") from exc
 
 
 def repair_json_text(
@@ -344,6 +346,8 @@ def chat_json(
                             max_tokens_env=max_tokens_env,
                             max_completion_tokens_env=max_completion_tokens_env,
                         )
+                    except InsufficientBalance:
+                        raise
                     except Exception as repair_exc:  # noqa: BLE001
                         last_error = repair_exc
             if attempt < max_attempts:
@@ -360,9 +364,8 @@ def chat_json(
                     f"content_chars={len(str(content or ''))} error={str(last_error)[:240]}"
                 )
                 continue
-            snippet = str(content or "")[:2000].replace("\n", " ")
             raise DeepSeekError(
                 f"{provider_label} JSON response failed after {max_attempts} attempt(s): "
-                f"{last_error}; original prefix={snippet}"
+                f"{type(last_error).__name__}"
             ) from last_error
     raise DeepSeekError(f"{provider_label} JSON response failed: {last_error}")
