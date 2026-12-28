@@ -7,6 +7,8 @@ later prompts can use as the single factual base.
 
 from __future__ import annotations
 
+from mna_weekly_tracker.provider_status import InsufficientBalance
+
 import json
 import re
 from dataclasses import asdict, dataclass
@@ -424,6 +426,8 @@ def build_fact_pack(brief: CaseBrief, research_rows: list[dict[str, str]]) -> Fa
             },
         ]
         data = chat_json(messages, timeout=180)
+    except InsufficientBalance:
+        raise
     except Exception:
         initial.validation_issues = validate_fact_pack(initial)
         return initial

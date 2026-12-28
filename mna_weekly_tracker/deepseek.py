@@ -13,6 +13,7 @@ from typing import Any
 
 import requests
 
+from .provider_status import DeepSeekError, InsufficientBalance
 from .config import CATEGORIES, CATEGORY_GUIDE, OUTPUT_COLUMNS, chunked
 from .sources import RawItem, normalize_text
 from .sources_fixed import is_aggregator_url, is_usable_article_url, unwrap_news_url
@@ -37,10 +38,6 @@ PARTY_SUFFIX_RE = re.compile(
     r"corporation|inc\.?|limited|ltd\.?|plc|holdings?)",
     re.I,
 )
-
-
-class DeepSeekError(RuntimeError):
-    pass
 
 
 def _env_number(name: str, default: int | float, *, minimum: int | float, maximum: int | float) -> int | float:
@@ -188,6 +185,8 @@ def deepseek_chat(messages: list[dict[str, str]], *, model: str | None = None, t
         except requests.exceptions.RequestException as exc:
             raise DeepSeekError(f"DeepSeek request failed without retry: {type(exc).__name__}: {exc}") from exc
 
+        if response.status_code == 402:
+            raise InsufficientBalance()
         if response.status_code >= 400:
             detail = _response_detail(response)
             if response.status_code in RETRIABLE_HTTP_STATUSES or response.status_code >= 500:
@@ -522,12 +521,14 @@ def parse_deepseek_batch(batch: list[RawItem], start_label: str, end_label: str,
             parsed = repair_json(content, exc)
         batch_cases = parsed.get("cases") or []
         if not isinstance(batch_cases, list):
-            raise DeepSeekError(f"DeepSeek cases field is not a list: {parsed}")
+            raise DeepSeekError("DeepSeek cases field is not a list")
         normalized = [normalize_case(row) for row in batch_cases if isinstance(row, dict)]
         normalized = reconcile_case_urls(normalized, batch)
         return normalized[:MAX_CASES_PER_BATCH]
+    except InsufficientBalance:
+        raise
     except Exception as exc:  # noqa: BLE001
-        raise DeepSeekError(f"DeepSeek batch {batch_index} failed: {exc}; content_prefix={content[:500]}") from exc
+        raise DeepSeekError(f"DeepSeek batch {batch_index} failed: {type(exc).__name__}") from None
 
 
 def structure_cases(items: list[RawItem], *, start_label: str, end_label: str, batch_size: int = 20, max_cases: int = 80) -> list[dict[str, str]]:

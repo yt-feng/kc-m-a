@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from mna_weekly_tracker.provider_status import InsufficientBalance
+
 import json
 import logging
 import os
@@ -1603,6 +1605,8 @@ def summarize_raw_items(raw_items: list[RawItem], target_count: int) -> list[Cas
         ]
         try:
             payload = chat_json(messages)
+        except InsufficientBalance:
+            raise
         except Exception as exc:  # noqa: BLE001
             LOGGER.warning("Raw candidate summarization chunk failed; continuing with deterministic/fallback candidates: chunk=%s error=%s", chunk_index, exc)
             continue

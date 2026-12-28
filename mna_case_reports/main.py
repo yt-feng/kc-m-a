@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from mna_weekly_tracker.provider_status import InsufficientBalance
+
 import argparse
 import json
 import logging
@@ -158,6 +160,8 @@ def _generate_article_worker(brief: CaseBrief, queue: multiprocessing.Queue) -> 
         set_progress_queue(queue)
         article = generate_article(brief)
         queue.put({"type": "result", "ok": True, "article": article})
+    except InsufficientBalance:
+        queue.put({"type": "result", "ok": False, "balance_exhausted": True})
     except Exception as exc:  # noqa: BLE001
         tb = traceback.format_exc()
         print(f"WORKER_EXCEPTION case={brief.case_name} error={str(exc)[:1000]}", flush=True)
@@ -243,6 +247,8 @@ def generate_article_with_timeout(brief: CaseBrief, timeout_seconds: int) -> dic
             action_notice(f"candidate_exited_returning_partial case={brief.case_name} stage={partial_stage} exitcode={process.exitcode}")
             return partial_article
         raise RuntimeError(f"Candidate worker exited without returning a result: {brief.case_name} exitcode={process.exitcode}")
+    if result.get("balance_exhausted") is True:
+        raise InsufficientBalance()
     if result.get("ok"):
         article = result.get("article")
         if not isinstance(article, dict):
@@ -511,6 +517,8 @@ def main() -> None:
             save_manifest(manifest_path, written_briefs)
             LOGGER.info("Wrote report: %s", path)
             action_notice(f"candidate_success case={brief.case_name} path={path}")
+        except InsufficientBalance:
+            raise
         except Exception as exc:  # noqa: BLE001
             LOGGER.error("Report generation failed for %s: %s", brief.case_name, exc)
             action_notice(f"candidate_failed attempt={attempted} case={brief.case_name} error={str(exc)[:700]}")

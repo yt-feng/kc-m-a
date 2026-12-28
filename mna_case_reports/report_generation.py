@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from mna_weekly_tracker.provider_status import InsufficientBalance
+
 import copy
 import json
 import logging
@@ -167,6 +169,8 @@ def article_chat_json(messages: list[dict[str, str]], *, timeout: int | None = N
     for attempt in range(retries + 1):
         try:
             return _article_chat_json_provider(messages, provider=provider, timeout=timeout)
+        except InsufficientBalance:
+            raise
         except DeepSeekError as exc:
             last_exc = exc
             if attempt >= retries or not _is_transient_model_error(exc):
@@ -850,6 +854,8 @@ def expand_to_target_length(article: dict[str, object], brief: CaseBrief, resear
                     build_prompt(brief, research_rows, fact_pack=fact_pack, narrative_plan=narrative_plan, previous_article=article, expansion_only=True),
                     timeout=article_model_timeout(240),
                 )
+            except InsufficientBalance:
+                raise
             except Exception as exc:  # noqa: BLE001
                 LOGGER.warning("Length rewrite model failed for %s; keeping best available article: %s", brief.case_name, exc)
                 action_notice(f"report_stage case={brief.case_name} stage=length_rewrite_model_failed error={str(exc)[:220]}")
@@ -905,6 +911,8 @@ def final_repair_article(article: dict[str, object], brief: CaseBrief, research_
                 ),
                 timeout=article_model_timeout(240),
             )
+        except InsufficientBalance:
+            raise
         except Exception as exc:  # noqa: BLE001
             LOGGER.warning("Final repair model failed for %s; falling back to deterministic repairs: %s", brief.case_name, exc)
             action_notice(f"report_stage case={brief.case_name} stage=final_repair_model_failed error={str(exc)[:220]}")
@@ -942,6 +950,8 @@ def generate_article(brief: CaseBrief) -> dict[str, object]:
         raise RuntimeError(f"Insufficient external research evidence for {brief.case_name}; only structured seed was found.")
     try:
         return generate_article_with_rows(brief, research_rows)
+    except InsufficientBalance:
+        raise
     except Exception as exc:  # noqa: BLE001
         if not _expand_on_failure_enabled() or not _should_expand_after_failure(exc):
             raise
@@ -1013,6 +1023,8 @@ def generate_article_with_rows(brief: CaseBrief, research_rows: list[dict[str, s
             build_prompt(brief, research_rows, fact_pack=fact_pack, narrative_plan=narrative_plan),
             timeout=article_model_timeout(240),
         )
+    except InsufficientBalance:
+        raise
     except Exception as exc:  # noqa: BLE001
         LOGGER.warning("Primary article draft model failed for %s; trying fast draft rescue: %s", brief.case_name, exc)
         action_notice(f"report_stage case={brief.case_name} stage=article_draft_model_failed fallback=fast_draft error={str(exc)[:220]}")
@@ -1050,6 +1062,8 @@ def generate_article_with_rows(brief: CaseBrief, research_rows: list[dict[str, s
                 ),
                 timeout=article_model_timeout(240),
             )
+        except InsufficientBalance:
+            raise
         except Exception as exc:  # noqa: BLE001
             LOGGER.warning("Revision model failed for %s round %s; entering final deterministic repair: %s", brief.case_name, round_idx + 1, exc)
             action_notice(f"report_stage case={brief.case_name} stage=revision_model_failed round={round_idx + 1} error={str(exc)[:220]}")
