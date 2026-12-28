@@ -6,6 +6,9 @@ on:
       - 'mna_case_reports/**'
       - 'mna_weekly_tracker/**'
       - 'tests/**'
+      - 'scripts/**'
+      - '.github/workflows/weekly-mna.yml'
+      - '.github/workflows/one-off-mna-report-preview.yml'
       - '.github/workflows/*reports*.yml'
       - '.github/workflows/test-report-recovery.yml'
   push:
@@ -14,6 +17,9 @@ on:
       - 'mna_case_reports/**'
       - 'mna_weekly_tracker/**'
       - 'tests/**'
+      - 'scripts/**'
+      - '.github/workflows/weekly-mna.yml'
+      - '.github/workflows/one-off-mna-report-preview.yml'
       - '.github/workflows/*reports*.yml'
       - '.github/workflows/test-report-recovery.yml'
 permissions:

@@ -1,5 +1,4 @@
 name: One-off M&A report preview
-# preview trigger: 2026-05-29T00:05:00+08:00
 
 on:
   workflow_dispatch:
@@ -22,7 +21,7 @@ on:
         default: "0"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: one-off-mna-report-preview-${{ github.ref }}
@@ -30,11 +29,11 @@ concurrency:
 
 jobs:
   generate_one_report:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.actor == github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       TZ: Asia/Shanghai
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       DEEPSEEK_MODEL: deepseek-flash
       REPORT_MODE: ${{ github.event.inputs.mode || 'weekly' }}
       REPORT_COUNT: ${{ github.event.inputs.count || '1' }}
@@ -48,120 +47,51 @@ jobs:
       REPORT_EXCLUDE_CASE_TERMS: "腾讯音乐,喜马拉雅,TME,Ximalaya"
       PYTHONUNBUFFERED: "1"
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+          persist-credentials: false
 
+      - name: Read private inputs
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ secrets.ARCHIVE_REPOSITORY }}
+          ssh-key: ${{ secrets.ARCHIVE_DEPLOY_KEY }}
+          path: .batch-input
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
-
+          cache: pip
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: python -m pip install -r requirements.txt
+      - name: Confirm availability before generation
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: python -B -m mna_weekly_tracker.provider_status
 
-      - name: Mark preview start
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP"
-          touch "$RUNNER_TEMP/preview_start_marker"
+      - name: Generate and validate current files
+        id: batch
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: python -B scripts/private_batch.py preview
 
-      - name: Generate one preview report
-        run: python -m mna_case_reports.main --mode "$REPORT_MODE" --count "$REPORT_COUNT" --min-domestic "$REPORT_MIN_DOMESTIC" --offset "$REPORT_OFFSET" --output-root "$REPORT_OUTPUT_ROOT"
-
-      - name: Collect generated preview DOCX files
-        shell: bash
-        run: |
-          set -euo pipefail
-          find "$REPORT_OUTPUT_ROOT" -type f -name "*.docx" -newer "$RUNNER_TEMP/preview_start_marker" -print | sort > "$RUNNER_TEMP/generated_preview_docx_files.txt" || true
-          echo "Generated or overwritten DOCX files in this run:"
-          cat "$RUNNER_TEMP/generated_preview_docx_files.txt" || true
-          if [ ! -s "$RUNNER_TEMP/generated_preview_docx_files.txt" ]; then
-            echo "No generated or overwritten DOCX files found for this run."
-            exit 1
-          fi
-
-      - name: Validate preview DOCX format and text
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -d "$REPORT_OUTPUT_ROOT" ]; then
-            mkdir -p "$REPORT_OUTPUT_ROOT/_manifests"
-            mapfile -t generated_docx < "$RUNNER_TEMP/generated_preview_docx_files.txt"
-            python -m mna_case_reports.docx_validate "${generated_docx[@]}" --write-json "$REPORT_OUTPUT_ROOT/_manifests/docx_format_validation_${{ github.run_id }}.json"
-          else
-            echo "$REPORT_OUTPUT_ROOT directory does not exist; skip DOCX validation."
-            exit 1
-          fi
-
-      - name: Show preview files
-        if: always()
-        shell: bash
-        run: |
-          if [ -d "$REPORT_OUTPUT_ROOT" ]; then
-            find "$REPORT_OUTPUT_ROOT" -type f \( -name "*.docx" -o -path "*/_manifests/*.json" \) -print | sort
-          else
-            echo "No preview output directory."
-          fi
-          git status --short || true
-
-      - name: Upload preview artifact
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Open private destination
+        id: destination
+        if: always() && !cancelled() && steps.batch.outputs.staged == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          name: one-off-mna-report-preview-${{ github.run_id }}
-          path: |
-            case_reports_preview/**/*.docx
-            case_reports_preview/_manifests/*.json
-          if-no-files-found: warn
-          retention-days: 30
+          repository: ${{ secrets.ARCHIVE_REPOSITORY }}
+          ssh-key: ${{ secrets.ARCHIVE_DEPLOY_KEY }}
+          path: .batch-destination
+          ref: main
+          fetch-depth: 1
 
-      - name: Commit preview report
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          if [ ! -d "$REPORT_OUTPUT_ROOT" ]; then
-            echo "No preview reports generated."
-            exit 0
-          fi
-
-          report_count="$(find "$REPORT_OUTPUT_ROOT" -type f \( -name "*.docx" -o -path "*/_manifests/*.json" \) -print | wc -l | tr -d ' ')"
-          echo "Preview files available before commit: $report_count"
-          if [ "$report_count" = "0" ]; then
-            echo "No preview files generated."
-            exit 0
-          fi
-
-          tmp_dir="$(mktemp -d)"
-          mkdir -p "$tmp_dir/$REPORT_OUTPUT_ROOT"
-          cp -a "$REPORT_OUTPUT_ROOT/." "$tmp_dir/$REPORT_OUTPUT_ROOT/"
-          commit_msg="chore: add one-off M&A report preview $(date +'%Y-%m-%d')"
-
-          for attempt in 1 2 3; do
-            echo "Commit attempt $attempt"
-            git fetch origin main
-            git reset --hard origin/main
-            mkdir -p "$REPORT_OUTPUT_ROOT"
-            cp -a "$tmp_dir/$REPORT_OUTPUT_ROOT/." "$REPORT_OUTPUT_ROOT/"
-            git add "$REPORT_OUTPUT_ROOT"
-            if git diff --cached --quiet; then
-              echo "No preview report changes to commit."
-              exit 0
-            fi
-            git commit -m "$commit_msg"
-            if git push origin HEAD:main; then
-              echo "Pushed preview report."
-              exit 0
-            fi
-            echo "Push rejected, retrying after refreshing origin/main."
-            sleep 5
-          done
-
-          echo "Failed to push preview report after retries."
-          exit 1
+      - name: Verify private delivery or save recovery data
+        id: delivery
+        if: always() && !cancelled() && steps.destination.outcome == 'success'
+        run: python -B scripts/private_batch.py commit

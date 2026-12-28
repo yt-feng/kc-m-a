@@ -1,5 +1,4 @@
 name: Weekly M&A case reports
-# manual trigger: 2026-06-24T13:35:00+08:00
 
 on:
   schedule:
@@ -7,6 +6,10 @@ on:
     - cron: "0 21 * * 4"
   workflow_dispatch:
     inputs:
+      window_end:
+        description: "Optional Friday cutoff for weekly discovery (YYYY-MM-DD)"
+        required: false
+        default: ""
       resume_run_id:
         description: "Original failed run with accepted reports to revalidate and complete on the runner."
         required: false
@@ -85,7 +88,7 @@ on:
         default: "0"
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 concurrency:
@@ -94,14 +97,12 @@ concurrency:
 
 jobs:
   generate_reports:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.actor == github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
       TZ: Asia/Shanghai
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       DEEPSEEK_MODEL: deepseek-flash
-      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-      REPORT_ARTICLE_API_KEY: ${{ secrets.RKAPI_API_KEY }}
       REPORT_ARTICLE_MODEL_PROVIDER: ${{ github.event.inputs.article_model_provider || vars.REPORT_ARTICLE_MODEL_PROVIDER || 'deepseek' }}
       REPORT_ARTICLE_BASE_URL: ${{ vars.REPORT_ARTICLE_BASE_URL || 'https://rkapi.com/v1' }}
       REPORT_ARTICLE_MODEL: ${{ vars.REPORT_ARTICLE_MODEL || 'gpt-5.5' }}
@@ -111,6 +112,8 @@ jobs:
       REPORT_ARTICLE_FALLBACK_PROVIDER: ${{ vars.REPORT_ARTICLE_FALLBACK_PROVIDER || 'deepseek' }}
       REPORT_ARTICLE_DEEPSEEK_MODEL: ${{ vars.REPORT_ARTICLE_DEEPSEEK_MODEL || 'deepseek-flash' }}
       REPORT_JSON_RESPONSE_ATTEMPTS: "2"
+      RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+      WINDOW_END: ${{ inputs.window_end }}
       REPORT_MODE: ${{ github.event.inputs.mode || 'weekly' }}
       REPORT_COUNT: ${{ github.event.inputs.count || '4' }}
       REPORT_MIN_DOMESTIC: ${{ github.event.inputs.min_domestic || '2' }}
@@ -156,29 +159,43 @@ jobs:
       MNA_MAX_TITLE_URL_RESOLVES: "10"
       PYTHONUNBUFFERED: "1"
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+          persist-credentials: false
 
+      - name: Read private inputs
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ secrets.ARCHIVE_REPOSITORY }}
+          ssh-key: ${{ secrets.ARCHIVE_DEPLOY_KEY }}
+          path: .batch-input
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
-
+          cache: pip
       - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Mark report generation start
-        shell: bash
+        run: python -m pip install -r requirements.txt
+      - name: Confirm availability before generation
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: python -B -m mna_weekly_tracker.provider_status
+      - name: Locate saved progress
+        if: inputs.resume_run_id != ''
+        id: saved
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP"
-          touch "$RUNNER_TEMP/weekly_reports_start_marker"
+          [[ "$RESUME_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          if [[ -d ".batch-input/pending/$RESUME_RUN_ID" ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Restore original accepted reports on the runner
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_run_id != '' }}
+      - name: Restore a legacy recovery bundle
+        if: inputs.resume_run_id != '' && steps.saved.outputs.present != 'true'
         uses: actions/download-artifact@v4
         with:
           name: mna-case-reports-${{ inputs.resume_run_id }}
@@ -186,214 +203,34 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/original-report-recovery
 
-      - name: Generate M&A case reports
+      - name: Generate and validate current files
+        id: batch
         env:
-          REPORT_RESUME_ROOT: ${{ inputs.resume_run_id != '' && format('{0}/original-report-recovery', runner.temp) || '' }}
-        run: python -m mna_case_reports.main --mode "$REPORT_MODE" --count "$REPORT_COUNT" --min-domestic "$REPORT_MIN_DOMESTIC" --days "$REPORT_LOOKBACK_DAYS" --offset "$REPORT_OFFSET" --output-root "$REPORT_OUTPUT_ROOT"
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          REPORT_ARTICLE_API_KEY: ${{ secrets.RKAPI_API_KEY }}
+        run: python -B scripts/private_batch.py reports
 
-      - name: Collect generated weekly DOCX files
-        shell: bash
-        run: |
-          set -euo pipefail
-          find "$REPORT_OUTPUT_ROOT" -type f -name "*.docx" -newer "$RUNNER_TEMP/weekly_reports_start_marker" -print | sort > "$RUNNER_TEMP/generated_weekly_docx_files.txt" || true
-          echo "Generated or overwritten DOCX files in this run:"
-          cat "$RUNNER_TEMP/generated_weekly_docx_files.txt" || true
-          if [ ! -s "$RUNNER_TEMP/generated_weekly_docx_files.txt" ]; then
-            echo "No generated or overwritten DOCX files found for this run."
-            echo "Recent DOCX files for debugging:"
-            find "$REPORT_OUTPUT_ROOT" -type f -name "*.docx" -printf "%TY-%Tm-%Td %TH:%TM:%TS %p\n" | sort | tail -20 || true
-            exit 1
-          fi
-
-      - name: Validate current DOCX format and text
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -d "$REPORT_OUTPUT_ROOT" ]; then
-            mkdir -p "$REPORT_OUTPUT_ROOT/_manifests"
-            mapfile -t generated_docx < "$RUNNER_TEMP/generated_weekly_docx_files.txt"
-            validate_args=()
-            if [ "${REPORT_DOCX_VALIDATE_WARN_ONLY:-0}" = "1" ]; then
-              validate_args+=(--warn-only)
-            fi
-            python -m mna_case_reports.docx_validate "${generated_docx[@]}" --write-json "$REPORT_OUTPUT_ROOT/_manifests/docx_format_validation_${{ github.run_id }}.json" "${validate_args[@]}"
-            find "$REPORT_OUTPUT_ROOT/_manifests" -type f -name "*.json" -newer "$RUNNER_TEMP/weekly_reports_start_marker" -print | sort > "$RUNNER_TEMP/generated_weekly_manifest_files.txt" || true
-            find "$REPORT_OUTPUT_ROOT/_manifests" -type f -name "*_progress.json" -newer "$RUNNER_TEMP/weekly_reports_start_marker" -print | sort > "$RUNNER_TEMP/generated_weekly_progress_manifests.txt" || true
-            echo "Generated or overwritten manifest files in this run:"
-            cat "$RUNNER_TEMP/generated_weekly_manifest_files.txt" || true
-            echo "Generated or overwritten progress manifest files in this run:"
-            cat "$RUNNER_TEMP/generated_weekly_progress_manifests.txt" || true
-          else
-            echo "$REPORT_OUTPUT_ROOT directory does not exist; skip DOCX validation."
-            exit 1
-          fi
-
-      - name: Show generated files
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          docx_list="$RUNNER_TEMP/generated_weekly_docx_files.txt"
-          manifest_list="$RUNNER_TEMP/generated_weekly_manifest_files.txt"
-          if [ ! -f "$docx_list" ] && [ -d "$REPORT_OUTPUT_ROOT" ] && [ -f "$RUNNER_TEMP/weekly_reports_start_marker" ]; then
-            find "$REPORT_OUTPUT_ROOT" -type f -name "*.docx" -newer "$RUNNER_TEMP/weekly_reports_start_marker" -print | sort > "$docx_list" || true
-          fi
-          if [ ! -f "$manifest_list" ] && [ -d "$REPORT_OUTPUT_ROOT/_manifests" ] && [ -f "$RUNNER_TEMP/weekly_reports_start_marker" ]; then
-            find "$REPORT_OUTPUT_ROOT/_manifests" -type f -name "*.json" -newer "$RUNNER_TEMP/weekly_reports_start_marker" -print | sort > "$manifest_list" || true
-          fi
-          echo "Generated DOCX files from this run:"
-          if [ -f "$docx_list" ]; then
-            cat "$docx_list"
-          else
-            echo "(none)"
-          fi
-          echo "Generated manifest files from this run:"
-          if [ -f "$manifest_list" ]; then
-            cat "$manifest_list"
-            while IFS= read -r file; do
-              if [ -z "$file" ] || [ ! -f "$file" ]; then
-                continue
-              fi
-              echo "---- $file ----"
-              cat "$file"
-              echo
-            done < "$manifest_list"
-          else
-            echo "(none)"
-          fi
-          echo "Git status:"
-          git status --short || true
-
-      - name: Prepare current report artifact
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          artifact_dir="$RUNNER_TEMP/current_report_artifact"
-          rm -rf "$artifact_dir"
-          mkdir -p "$artifact_dir"
-          docx_list="$RUNNER_TEMP/generated_weekly_docx_files.txt"
-          manifest_list="$RUNNER_TEMP/generated_weekly_manifest_files.txt"
-          if [ ! -f "$docx_list" ] && [ -d "$REPORT_OUTPUT_ROOT" ] && [ -f "$RUNNER_TEMP/weekly_reports_start_marker" ]; then
-            find "$REPORT_OUTPUT_ROOT" -type f -name "*.docx" -newer "$RUNNER_TEMP/weekly_reports_start_marker" -print | sort > "$docx_list" || true
-          fi
-          if [ ! -f "$manifest_list" ] && [ -d "$REPORT_OUTPUT_ROOT/_manifests" ] && [ -f "$RUNNER_TEMP/weekly_reports_start_marker" ]; then
-            find "$REPORT_OUTPUT_ROOT/_manifests" -type f -name "*.json" -newer "$RUNNER_TEMP/weekly_reports_start_marker" -print | sort > "$manifest_list" || true
-          fi
-          for list in "$docx_list" "$manifest_list"; do
-            if [ ! -f "$list" ]; then
-              continue
-            fi
-            while IFS= read -r file; do
-              if [ -z "$file" ] || [ ! -f "$file" ]; then
-                continue
-              fi
-              mkdir -p "$artifact_dir/$(dirname "$file")"
-              cp -f "$file" "$artifact_dir/$file"
-            done < "$list"
-          done
-          echo "Prepared artifact files from this run:"
-          find "$artifact_dir" -type f -print | sort || true
-
-      - name: Upload generated report artifact
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Open private destination
+        id: destination
+        if: always() && !cancelled() && steps.batch.outputs.staged == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          name: mna-case-reports-${{ github.run_id }}
-          path: ${{ runner.temp }}/current_report_artifact
-          if-no-files-found: warn
-          retention-days: 30
+          repository: ${{ secrets.ARCHIVE_REPOSITORY }}
+          ssh-key: ${{ secrets.ARCHIVE_DEPLOY_KEY }}
+          path: .batch-destination
+          ref: main
+          fetch-depth: 1
 
-      - name: Commit generated reports
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Verify private delivery or save recovery data
+        id: delivery
+        if: always() && !cancelled() && steps.destination.outcome == 'success'
+        run: python -B scripts/private_batch.py commit
 
-          if [ ! -d "$REPORT_OUTPUT_ROOT" ]; then
-            echo "No $REPORT_OUTPUT_ROOT directory generated."
-            exit 0
-          fi
-
-          docx_list="$RUNNER_TEMP/generated_weekly_docx_files.txt"
-          manifest_list="$RUNNER_TEMP/generated_weekly_manifest_files.txt"
-          if [ ! -s "$docx_list" ]; then
-            echo "No current-run DOCX files generated."
-            exit 0
-          fi
-          report_count="$(cat "$docx_list" "$manifest_list" 2>/dev/null | sed '/^$/d' | wc -l | tr -d ' ')"
-          echo "Current-run report files available before commit: $report_count"
-          if [ "$report_count" = "0" ]; then
-            echo "No report files generated."
-            exit 0
-          fi
-
-          tmp_dir="$(mktemp -d)"
-          while IFS= read -r file; do
-            if [ -z "$file" ] || [ ! -f "$file" ]; then
-              continue
-            fi
-            mkdir -p "$tmp_dir/$(dirname "$file")"
-            cp -f "$file" "$tmp_dir/$file"
-          done < <(cat "$docx_list" "$manifest_list" 2>/dev/null | sed '/^$/d')
-          commit_msg="chore: add M&A case reports $(date +'%Y-%m-%d')"
-
-          for attempt in 1 2 3; do
-            echo "Commit attempt $attempt"
-            git fetch origin main
-            git reset --hard origin/main
-            while IFS= read -r file; do
-              if [ -z "$file" ] || [ ! -f "$tmp_dir/$file" ]; then
-                continue
-              fi
-              mkdir -p "$(dirname "$file")"
-              cp -f "$tmp_dir/$file" "$file"
-              git add "$file"
-            done < <(cat "$docx_list" "$manifest_list" 2>/dev/null | sed '/^$/d')
-            if git diff --cached --quiet; then
-              echo "No report changes to commit."
-              exit 0
-            fi
-            git commit -m "$commit_msg"
-            if git push origin HEAD:main; then
-              echo "Pushed generated reports."
-              exit 0
-            fi
-            echo "Push rejected, retrying after refreshing origin/main."
-            sleep 5
-          done
-
-          echo "Failed to push generated reports after retries."
-          exit 1
-
-      - name: Import current case reports into GateX private review
-        if: ${{ success() }}
-        shell: bash
+      - name: Import verified batch for private review
+        if: success() && steps.delivery.outcome == 'success'
         env:
-          GATEX_CALLBACK_BASE: ${{ vars.GATEX_CALLBACK_BASE || 'https://gatex.fund' }}
+          GATEX_CALLBACK_BASE: ${{ secrets.REVIEW_ENDPOINT }}
+          GATEX_CALLBACK_ALLOWED_HOSTS: ${{ secrets.REVIEW_ALLOWED_HOSTS }}
           GATEX_GENERATION_CALLBACK_SECRET: ${{ secrets.GATEX_GENERATION_CALLBACK_SECRET }}
-        run: |
-          set -euo pipefail
-          progress_list="$RUNNER_TEMP/generated_weekly_progress_manifests.txt"
-          if [ ! -f "$progress_list" ] && [ -d "$REPORT_OUTPUT_ROOT/_manifests" ] && [ -f "$RUNNER_TEMP/weekly_reports_start_marker" ]; then
-            find "$REPORT_OUTPUT_ROOT/_manifests" -type f -name "*_progress.json" -newer "$RUNNER_TEMP/weekly_reports_start_marker" -print | sort > "$progress_list" || true
-          fi
-          if [ ! -s "$progress_list" ]; then
-            echo "No current-run progress manifest found for GateX import."
-            exit 1
-          fi
-          progress_count="$(sed '/^$/d' "$progress_list" | wc -l | tr -d ' ')"
-          if [ "$progress_count" != "1" ]; then
-            echo "Expected exactly one current-run progress manifest for GateX import, found $progress_count:"
-            cat "$progress_list"
-            exit 1
-          fi
-          progress_manifest="$(sed -n '1p' "$progress_list")"
-          echo "GateX import progress manifest: $progress_manifest"
-          python3 scripts/gatex_content_uploader.py \
-            --source-module kc-m-a \
-            --source-repo "$GITHUB_REPOSITORY" \
-            --report-type "Transactions & M&A" \
-            --progress-manifest "$progress_manifest" \
-            --manifest "$REPORT_OUTPUT_ROOT/_manifests/docx_format_validation_${{ github.run_id }}.json"
+        run: python -B scripts/private_batch.py review
